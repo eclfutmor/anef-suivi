@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>ANEF Status Decoder</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f7f7f7;
+            color: #222;
+        }
+
+        textarea,
+        input,
+        button {
+            width: 100%;
+            box-sizing: border-box;
+            margin-top: 10px;
+            padding: 12px;
+            font-size: 15px;
+        }
+
+        textarea {
+            min-height: 120px;
+            font-family: monospace;
+        }
+
+        button {
+            background: #111;
+            color: white;
+            border: none;
+            cursor: pointer;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+
+        button:hover {
+            opacity: 0.9;
+        }
+
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background: white;
+            border-radius: 8px;
+            border: 1px solid #ddd;
+            white-space: pre-wrap;
+        }
+
+        .error {
+            color: #b00020;
+        }
+
+        .separator {
+            text-align: center;
+            color: #999;
+            margin: 24px 0 8px;
+            font-size: 13px;
+            letter-spacing: 1px;
+        }
+
+        .section-title {
+            font-weight: bold;
+            font-size: 14px;
+            margin-top: 20px;
+            color: #555;
+        }
+
+        #fetchBtn {
+            background: #1a56db;
+        }
+
+        .bookmarklet-wrap {
+            background: #eef4ff;
+            border: 2px dashed #1a56db;
+            border-radius: 10px;
+            padding: 18px 20px;
+            margin-top: 14px;
+        }
+
+        .bookmarklet-btn {
+            display: inline-block;
+            background: #1a56db;
+            color: #fff;
+            padding: 12px 22px;
+            border-radius: 8px;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 15px;
+            margin-top: 10px;
+            cursor: grab;
+            user-select: none;
+        }
+
+        .bookmarklet-btn:hover {
+            opacity: 0.88;
+        }
+
+        .hint {
+            font-size: 13px;
+            color: #555;
+            margin-top: 8px;
+            line-height: 1.6;
+        }
+
+        .steps {
+            font-size: 13px;
+            color: #333;
+            margin-top: 10px;
+            padding-left: 18px;
+            line-height: 2;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>ANEF Hidden Status Decoder</h1>
+
+    <!-- Bookmarklet — recommended -->
+    <p class="section-title">Option 1 — Signet (aucune manipulation)</p>
+    <div class="bookmarklet-wrap">
+        <p class="hint">Glisse ce bouton dans ta barre de favoris <strong>une seule fois</strong>. Ensuite, à chaque
+            fois que tu veux voir ton statut :</p>
+        <ol class="steps">
+            <li>Connecte-toi sur <a href="https://administration-etrangers-en-france.interieur.gouv.fr"
+                    target="_blank">ANEF</a></li>
+            <li>Clique le signet dans ta barre de favoris</li>
+            <li>Entre ton numéro de dossier</li>
+            <li>Le statut s'affiche directement sur la page</li>
+        </ol>
+        <a id="bookmarkletLink" class="bookmarklet-btn" href="#" title="Glisser ce bouton dans la barre de favoris">🔍
+            Vérifier statut ANEF</a>
+        <p class="hint" style="margin-top:10px;color:#888">↑ Glisse ce bouton bleu dans ta barre de favoris (ou
+            clique-droit → Ajouter aux favoris)</p>
+    </div>
+
+    <div class="separator">— OU —</div>
+
+    <!-- Option 2: dossier ID redirect + manual token paste -->
+    <p class="section-title">Option 2 — Token chiffré</p>
+    <input type="text" id="dossierId" placeholder="Numéro de dossier (ex: 99999)" />
+    <button id="fetchBtn" onclick="openApiInBrowser()">Ouvrir le statut dans le navigateur</button>
+    <small style="color:#888">Récupère la valeur <strong>data.statut.type</strong> depuis la réponse JSON et colle-la ci-dessous.</small>
+    <textarea id="encryptedStatus" placeholder="ex: qJYpqQ0bT9hBVQNp3P9/czEExxxxxxxxxxi9aRYzwdmjD6r2DJ1XdmUZ16pp4Kud4Uc1Q7xGdnrEQQfUmDshMJ8GduO5R+cYxgCjVz0myyBXZI7X/ywR3Aoae4HpTJLncVQbOj9gQ5xhKCUZYE+PdDPtdxrDWEtKKFXMbZAzyqgAwgAosTQYpLaSzDQ5b2so3F9bD58V2Y+oYvDNoReUjkUWwIN5OP/pgJZX0k2D6MhA2iSEWM2dNt9O8REJu87DQwW+3FCALZRc0TofrXNGwGEra5DKlphtv+AEksFDqqAxq0jqevetM6g=="></textarea>
+    <button onclick="decryptStatus()">Décrypter le statut</button>
+
+    <div id="result" class="result">Résultat affiché ici...</div>
+
+    <!-- No install needed: forge is loaded in the browser -->
+    <script src="https://cdn.jsdelivr.net/npm/node-forge@1.3.1/dist/forge.min.js"></script>
+
+    <script>
+        const PRIVATE_KEY_PEM = "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC/WvhR9YrO6DHY\n0UpAoIlIuDoF3PtLEJ3J0T5FOLAPSY2sa33AnECl6jWfM7uLuojuTDbfIz6J3vAo\nsNUzwYFNHKx3EG1o6cYzjWm2LzZDa4e25wYlXcL2r3T0mFGS9DT7adKlomNURj4L\nf2WUt11oNH8RYyH/uNk+kIL0HRJLtfTjyyjlWSyjUUDD1ATYZwjnQS2HvdcqJ+Go\n3TTvqTG7yOPzC/lwSKG3zE3eL+pi9E9Lgw9NlSanewOu7toB9NiKwzP3kfSBNpkz\nSv4UBNClfp1UG+psSPnTx3Csil9TbPjSe99ZZ0/ffPf0h2xoga/7rWgScQwHzN9E\ncrvEfDgxAgMBAAECggEAa08Ikm2wOffcfEph6XwdgLpPT5ptEdtvoQ3GbessUGZf\nHKHrE2iMmH6PM4g/VEx3Hat/2gJZv9dVtnv0E+IgMK4zyVFdCciPbbmP3qr7MzPK\nF7fWqn26J7ydSc1hcZehXpwplNlL+qaphKkcvhlWOGm4GHgPSOjQa1V/GoZzDCE1\ne1z9KpVuMMiV4d89FFiE3MHtnrmMnmUdbnesffVftnPmzkkGKKWTCL1BLrdEXgCz\nGSFdqCo+PjcJjEojjmqHhgzTyjPOR6JGh0FqG9ht3aduIQMZfKR1p2+Ds18NlOZu\nT60Lyc7Ud/d0H0f2h9GfftHYCSLkIxfTaAmoYXzXAQKBgQDoWc91xlh8Kb3vmIN1\nIoVY2yhviDTpUqkGxvjt6WYmu38CFpEwSO0cpTVCAkWRKvjKLUOoCAaqfaTrN04t\nLG85Z18gvSQKmncfv0zrKaTN/FrnKOA//hPCAcveDT6Ir9SCxgVmNBox70k89eQ+\n5cDOZACqFhKcoAQa/LjF621HBQKBgQDS1Pi+GhSwbn6nBiqQdzU1+RpXdburzubd\n3dgNlrAOmLoFEGqYNzaMcKbNljNTnAdv/FX6/NYaQGx/pYTs26o/SZZ+SE7Cl2RS\nRJIuWeskuNEoH4W06JgO1djyHVOiHmKbyaATWCjoZSQnnHo8OUBUKOJpw8mrNlQl\nIYUE0OLcPQKBgQDD3LlKUZnTiKhoqYrfGeuIfK34Xrwjlx+O6/l5LA+FRPaKfxWC\nu2bNh+J+M0YLWksAuulWYvWjkGiOMz++Sr+zhxUkluwj2BPk+jDP53nafgju5YEr\n0HU9TKBbHZUCSh384wo4HmGaiFiXf7wY3ToLgTciKZsk1qq/SRxFEvE6NQKBgHcS\nCs2qgybFsMf55o4ilS2/Ww4sEurMdny1bvD1usbzoJN9mwYOoMMeWEZh3ukIhPbN\nJ24R34WB/wT0YSc4RGVr1Q/LHJgv0lvYGEsPQ4tAyfeEHgp3FnHCerz6rSIxUPW1\nIK/sKWZewNWSPULH/rnJQV4EUmBc1ZcG4E5A/u7tAoGBAMneO96PMhJFQDhsakTL\nvGTbhuwBnFjbSuxmyebhszASOuKm8XTVDe004AZTSy7lAm+iYTkfeRbfVrIGWElT\n5DWhmlN/zNTdX56dQWG3P5M48+bxZFXz0YCBAZJw8jZ5LcFuKrr5tQbcNZN9Pqgk\nQJNdXtE3G7SjkDOn36yZSaXp\n-----END PRIVATE KEY-----";
+
+        const PASSPHRASE = "wa_sir_3awtani_Dir_l_bou9_aaa_khay_div";
+
+        const statusLabels = {
+            // 0 Brouillon
+            draft: "Dossier en brouillon",
+            // 1 Dépôt de la demande
+            dossier_depose: "Dossier déposé",
+            // 2 Examen des pièces en cours
+            verification_formelle_a_traiter: "Préfecture : Vérification à traiter",
+            verification_formelle_en_cours: "Préfecture : Vérification formelle en cours",
+            verification_formelle_mise_en_demeure: "Préfecture : Vérification formelle, mise en demeure",
+            instruction_a_affecter: "Préfecture : En attente affectation à un agent",
+            // 3 Réception du récépissé de complétude
+            instruction_recepisse_completude_a_envoyer: "Préfecture : récépissé de complétude à envoyer",
+            instruction_recepisse_completude_a_envoyer_retour_complement_a_traiter: "Préfecture : Compléments à vérifier par l'agent",
+            // 4 Entretien
+            instruction_date_ea_a_fixer: "Préfecture : Date entretien à fixer",
+            ea_demande_report_ea: "Préfecture : Demande de report entretien",
+            ea_en_attente_ea: "Préfecture : Attente convocation entretien",
+            ea_crea_a_valider: "Préfecture : Entretien passé, compte-rendu à valider",
+            // 5 Décision préfecture
+            prop_decision_pref_a_effectuer: "Préfecture : Décision à effectuer",
+            prop_decision_pref_en_attente_retour_hierarchique: "Préfecture : En attente retour hiérarchique",
+            prop_decision_pref_en_attente_retour_hierarchiqu: "Préfecture : En attente retour hiérarchique",
+            prop_decision_pref_prop_a_editer: "Préfecture : Décision prise, rédaction en cours",
+            prop_decision_pref_en_attente_retour_signataire: "Préfecture : En attente retour signataire",
+            // 6 Contrôle
+            controle_a_affecter: "SDANF : Dossier transmis, attente d'affectation",
+            controle_a_effectuer: "SDANF : Contrôle état civil à effectuer",
+            controle_en_attente_pec: "SCEC : Attente validation pièce d'état civil",
+            controle_pec_a_faire: "SCEC : Validation en cours pièce d'état civil",
+            controle_transmise_pour_decret: "SDANF : Décret transmis pour approbation",
+            controle_en_attente_retour_hierarchique: "SDANF : Attente retour hiérarchique pour décret",
+            controle_decision_a_editer: "SDANF : Décision hiérarchique prise, édition prochaine",
+            controle_en_attente_signature: "SDANF : Décision prise, attente signature",
+            controle_demande_notifiee: "Contrôle : demande notifiée",
+            // 7 Traitement en cours
+            transmis_a_ac: "Décret : Dossier transmis au service décret",
+            a_verifier_avant_insertion_decret: "Décret : Vérification avant insertion décret",
+            prete_pour_insertion_decret: "Décret : Dossier prêt pour insertion décret",
+            inseree_dans_decret: "Décret : Demande insérée dans décret",
+            decret_envoye_prefecture: "Décret envoyé à préfecture",
+            notification_envoyee: "Décret : Notification envoyée au demandeur",
+            demande_traitee: "Décret : Demande finalisée",
+            // 8 Décision
+            decret_naturalisation_publie: "Décision : Décret de naturalisation publié",
+            decret_en_preparation: "Décision : Décret en préparation",
+            decret_a_qualifier: "Décision : Décret à qualifier",
+            decret_en_validation: "Décision : Décret en validation",
+            decision_negative_en_delais_recours: "Décision négative en délais de recours",
+            irrecevabilite_manifeste: "Décision : irrecevabilité manifeste",
+            irrecevabilite_manifeste_en_delais_recours: "Décision : irrecevabilité en délais de recours",
+            decision_notifiee: "Décision notifiée",
+            demande_en_cours_rapo: "Décision : Demande en cours RAPO",
+            decret_publie: "Décret de naturalisation publié",
+            // 9 CSS
+            css_en_delais_recours: "Classement sans suite en délais de recours",
+            css_notifie: "Classement sans suite notifiée",
+            css_mise_en_demeure_a_affecter: "Classement sans suite, Mise en demeure à affecter",
+            css_manuels_a_affecter: "Proposition de Classement sans suite manuels à affecter",
+            css_manuels_a_rediger: "Proposition de Classement sans suite manuels à rédiger",
+            css_mise_en_demeure_a_rediger: "Classement sans suite, Mise en demeure à rédiger",
+            css_automatiques_a_affecter: "Classement sans suite automatiques à affecter",
+            css_automatiques_a_rediger: "Proposition de Classement sans suite automatiques à rédiger",
+            // Prénaturalisation
+            prenat_a_traiter: "Prenaturalisation : À traiter",
+            prenat_en_cours: "Prenaturalisation : En cours",
+            prenat_en_attente_complements: "Prenaturalisation : En attente compléments",
+            prenat_cloture: "Prenaturalisation : Clôturée",
+            // SCEC
+            scec_a_faire: "SCEC à faire",
+            scec_en_cours: "SCEC en cours",
+            scec_en_attente: "SCEC en attente",
+            scec_bloque: "SCEC bloqué",
+            scec_termine: "SCEC terminé",
+            non_applicable: "SCEC non attribuable",
+            //
+            code_non_reconnu: "Code non reconnu",
+        };
+
+        (function restoreDossierId() {
+            const saved = localStorage.getItem('anef_dossier_id');
+            if (saved) document.getElementById('dossierId').value = saved;
+        })();
+
+        function openApiInBrowser() {
+            const dossierId = document.getElementById("dossierId").value.trim();
+            if (!dossierId) {
+                alert("Saisis d'abord le numéro de dossier.");
+                return;
+            }
+            localStorage.setItem('anef_dossier_id', dossierId);
+            const url = `https://administration-etrangers-en-france.interieur.gouv.fr/api/anf/usager/dossiers/${dossierId}`;
+            window.open(url, "_blank");
+        }
+
+        // Build the bookmarklet dynamically from the constants already on this page
+        (function buildBookmarklet() {
+            const keyB64 = PRIVATE_KEY_PEM
+                .replace('-----BEGIN PRIVATE KEY-----', '')
+                .replace('-----END PRIVATE KEY-----', '')
+                .replace(/\s+/g, '');
+
+            const labelsJson = JSON.stringify(statusLabels);
+
+            const code = `(async()=>{
+const saved=localStorage.getItem('anef_dossier_id')||'';
+const id=prompt('Numéro de dossier :',saved);
+if(!id)return;
+localStorage.setItem('anef_dossier_id',id);
+try{
+const r=await fetch('/api/anf/usager/dossiers/'+id);
+if(!r.ok)throw new Error('Erreur HTTP '+r.status);
+const d=await r.json();
+const tok=d?.data?.statut?.type??d?.statut?.type??d?.demande?.statut?.type;
+if(!tok)throw new Error('statut.type introuvable dans la réponse');
+const kb=Uint8Array.from(atob('${keyB64}'),c=>c.charCodeAt(0));
+const pk=await crypto.subtle.importKey('pkcs8',kb,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+const eb=Uint8Array.from(atob(tok),c=>c.charCodeAt(0));
+const db=await crypto.subtle.decrypt({name:'RSA-OAEP'},pk,eb);
+const raw=new TextDecoder().decode(db).split('#K#')[0].toLowerCase();
+const L=${labelsJson};
+const lbl=L[raw]||'Code non reconnu : '+raw;
+const o=document.createElement('div');
+o.style='position:fixed;top:24px;right:24px;z-index:2147483647;background:#fff;border:2px solid #1a56db;border-radius:14px;padding:22px 28px;box-shadow:0 6px 32px rgba(0,0,0,.18);font-family:Arial,sans-serif;max-width:400px;line-height:1.5';
+o.innerHTML='<div style="font-size:12px;color:#888;margin-bottom:8px">Statut ANEF — Dossier '+id+'</div><div style="font-size:22px;font-weight:bold;color:#111">'+lbl+'</div><div style="font-size:11px;color:#bbb;margin-top:4px">'+raw+'</div><button onclick="this.parentNode.remove()" style="margin-top:16px;background:#111;color:#fff;border:none;padding:8px 18px;border-radius:7px;cursor:pointer;font-size:13px">Fermer</button>';
+document.body.appendChild(o);
+}catch(e){alert('Erreur : '+e.message)}
+})()`.replace(/\n/g, '');
+
+            document.getElementById('bookmarkletLink').href = 'javascript:' + code;
+        })();
+
+        function decryptStatus() {
+            const result = document.getElementById("result");
+            const encryptedStatus = document.getElementById("encryptedStatus").value.trim();
+
+            result.className = "result";
+            result.textContent = "";
+
+            if (!encryptedStatus) {
+                result.className = "result error";
+                result.textContent = "Erreur : colle d’abord la valeur dossier.statut.";
+                return;
+            }
+
+            try {
+                const privateKey = forge.pki.decryptRsaPrivateKey(
+                    PRIVATE_KEY_PEM.trim(),
+                    PASSPHRASE
+                );
+
+                if (!privateKey) {
+                    throw new Error("Impossible de charger la clé privée. Vérifie la clé et le mot de passe.");
+                }
+
+                const encryptedBytes = forge.util.decode64(encryptedStatus);
+
+                const decrypted = privateKey.decrypt(encryptedBytes, "RSA-OAEP", {
+                    md: forge.md.sha256.create(),
+                    mgf1: {
+                        md: forge.md.sha256.create()
+                    }
+                });
+
+                const rawStatus = decrypted.split("#K#")[0];
+                const readableStatus = statusLabels[rawStatus.toLowerCase()] || statusLabels.code_non_reconnu;
+
+                result.textContent =
+                    "Statut brut : " + rawStatus + "\n\n" +
+                    "Statut lisible : " + readableStatus;
+
+            } catch (error) {
+                result.className = "result error";
+                result.textContent = "Erreur de décryptage : " + error.message;
+            }
+        }
+    </script>
+
+</body>
+
+</html>
